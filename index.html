@@ -1,0 +1,73 @@
+<!doctype html><html lang="ur" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>میرے ڈرامے</title>
+<link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon.png">
+<style>
+body{margin:0 auto;max-width:640px;padding:16px;background:#14213d;color:#fff;font:17px/1.9 "Noto Nastaliq Urdu",serif}
+h1{color:#ffca3a;margin:0 0 12px}input,button{font:inherit;box-sizing:border-box;border-radius:6px;border:0;padding:4px 12px;margin:3px}
+input{width:100%}button{background:#ffca3a;color:#14213d}
+article{border-bottom:1px solid #ffffff33;padding:10px 0}video,iframe{width:100%;aspect-ratio:16/9;border:0}
+</style></head><body><h1>میرے ڈرامے</h1><main></main><script>
+const app=document.querySelector('main');let token=localStorage.token,timer;
+let device=localStorage.device||(localStorage.device=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+async function api(p,b={}){
+  const r=await fetch('/api/'+p,{method:'POST',headers:{authorization:token||''},body:JSON.stringify(b)});
+  const j=await r.json();
+  if(!r.ok){if(p!=='login'&&(r.status===401||p==='me'&&r.status===403))logout();throw Error(j.error)}
+  return j;
+}
+const el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text||''},props);
+const add=(...n)=>app.append(...n);
+const btn=(t,f)=>el('button',t,{onclick:()=>Promise.resolve(f()).catch(e=>alert(e.message))});
+const input=(p,type='text')=>el('input','',{placeholder:p,type});
+function logout(){clearInterval(timer);token=localStorage.token='';login()}
+function login(){
+  const u=input('یوزر نیم'),c=input('کوڈ','password');app.replaceChildren();
+  add(u,c,btn('داخل ہوں',async()=>{const r=await api('login',{username:u.value.trim(),code:c.value.trim(),device});token=localStorage.token=r.token;start()}));
+}
+async function start(){
+  try{
+    const me=await api('me');clearInterval(timer);
+    timer=setInterval(()=>api('me').catch(()=>{}),30000);
+    me.role==='user'?watch(me):admin(me);
+  }catch(e){logout()}
+}
+async function watch(me){
+  const list=await api('dramas'),screen=el('div'),q=input('AI سے پوچھیں: کون سا ڈرامہ دیکھوں؟'),a=el('p');
+  app.replaceChildren();
+  if(me.expires)add(el('p','میعاد: '+new Date(me.expires).toLocaleDateString('ur-PK')));
+  add(screen,q,btn('پوچھیں',async()=>{a.textContent='…';try{a.textContent=(await api('ai',{question:q.value})).answer}catch(e){a.textContent=e.message}}),a);
+  for(const d of list){
+    const x=el('article');
+    x.append(el('h3',d.title),el('p',d.about),btn('دیکھیں',()=>{
+      const yt=d.url.match(/(?:youtu\.be\/|[?&]v=)([\w-]{11})/);
+      screen.replaceChildren(yt?el('iframe','',{src:'https://www.youtube.com/embed/'+yt[1],allowFullscreen:true}):el('video','',{src:d.url,controls:true,autoplay:true}));
+      scrollTo(0,0);
+    }));add(x);
+  }
+  if(!list.length)add(el('p','ابھی کوئی ڈرامہ نہیں'));
+  add(btn('لاگ آؤٹ',logout));
+}
+async function admin(me){
+  const sup=me.role==='super',[acc,list]=await Promise.all([api('accounts'),api('dramas')]);
+  app.replaceChildren();
+  const u=input('نیا یوزر نیم'),c=input('کوڈ (خالی چھوڑیں تو خود بنے گا)'),days=input('کتنے دن (خالی = ہمیشہ)','number');days.value=30;
+  const create=role=>async()=>{const r=await api('create',{username:u.value,code:c.value,days:days.value,role});prompt('یہ محفوظ کر لیں',r.username+' / '+r.code);admin(me)};
+  add(el('h2','نیا اکاؤنٹ'),u,c,days,btn('یوزر بنائیں',create('user')));
+  if(sup)add(btn('ایڈمن بنائیں',create('admin')));
+  add(el('h2','اکاؤنٹس ('+acc.length+')'));
+  for(const a of acc){
+    const x=el('article');
+    const act=(t,action)=>btn(t,async()=>{if(action==='delete'&&!confirm('حذف کریں؟'))return;await api('manage',{id:a.id,action});admin(me)});
+    x.append(el('div',a.username+(a.role==='admin'?' (ایڈمن)':'')+' — '+(a.blocked?'بند':a.expires?new Date(a.expires).toLocaleDateString('ur-PK')+' تک':'ہمیشہ')),
+      act(a.blocked?'چالو کریں':'بند کریں','toggle'),act('+30 دن','extend'),act('فون بدلیں','reset'),act('حذف','delete'));
+    add(x);
+  }
+  if(sup){
+    const t=input('ڈرامے اور قسط کا نام'),d=input('تعارف'),l=input('ویڈیو لنک (mp4 یا YouTube)');
+    add(el('h2','ڈرامے'),t,d,l,btn('ڈرامہ شامل کریں',async()=>{await api('addDrama',{title:t.value,about:d.value,url:l.value.trim()});admin(me)}));
+    for(const m of list){const x=el('article');x.append(el('span',m.title),btn('حذف',async()=>{await api('deleteDrama',{id:m.id});admin(me)}));add(x)}
+  }
+  add(btn('لاگ آؤٹ',logout));
+}
+token?start():login();
+</script></body></html>
